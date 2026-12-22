@@ -46,4 +46,6 @@
     <string name="setup_done">Done</string>
     <string name="setup_battery_xiaomi_button">Open Xiaomi battery saver</string>
     <string name="version_label">DeskDo version %1$s</string>
+    <string name="mail_label">Gmail</string>
+    <string name="mail_none">No emails yet</string>
 </resources>

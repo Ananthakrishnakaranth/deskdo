@@ -49,6 +49,15 @@ const MIGRATIONS: string[] = [
   );
   INSERT INTO server_meta (key, value) VALUES ('purged_through_seq', 0) ON CONFLICT DO NOTHING;
   `,
+  // The one Gmail account shown at the top of the widgets. secret is encrypted (see mail.ts).
+  `
+  CREATE TABLE IF NOT EXISTS mail_account (
+    id         int PRIMARY KEY CHECK (id = 1),
+    email      text NOT NULL,
+    secret     text NOT NULL,
+    updated_at timestamptz NOT NULL
+  );
+  `,
 ];
 
 export async function migrate(db: Db): Promise<void> {

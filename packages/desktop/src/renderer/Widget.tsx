@@ -1,5 +1,5 @@
-import type { SyncEngine, SyncStatus } from "@deskdo/shared";
-import { TodoCard, useEngineState } from "@deskdo/shared/ui";
+import type { MailClient, SyncEngine, SyncStatus } from "@deskdo/shared";
+import { MailSettings, MailStrip, TodoCard, useEngineState } from "@deskdo/shared/ui";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import type { DesktopSettings } from "../ipc";
 
@@ -13,7 +13,7 @@ const STATUS_TEXT: Record<SyncStatus, string> = {
   local: "not signed in",
 };
 
-export function Widget({ engine, reconnect }: { engine: SyncEngine; reconnect: () => Promise<void> }) {
+export function Widget({ engine, mail, reconnect }: { engine: SyncEngine; mail: MailClient; reconnect: () => Promise<void> }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { status } = useEngineState(engine);
   useEffect(() => bridge.on.openSettings(() => setSettingsOpen(true)), []);
@@ -29,6 +29,7 @@ export function Widget({ engine, reconnect }: { engine: SyncEngine; reconnect: (
         variant="widget"
         title="To-do"
         headerClassName="drag-region"
+        top={<MailStrip mail={mail} />}
         headerExtra={
           <>
             <button type="button" className="dd-icon-btn no-drag" aria-label="Settings" title="Settings" onClick={() => setSettingsOpen((v) => !v)}>
@@ -45,13 +46,13 @@ export function Widget({ engine, reconnect }: { engine: SyncEngine; reconnect: (
           </>
         }
       />
-      {settingsOpen && <Settings engine={engine} reconnect={reconnect} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <Settings engine={engine} mail={mail} reconnect={reconnect} onClose={() => setSettingsOpen(false)} />}
       <ResizeGrip />
     </div>
   );
 }
 
-function Settings({ engine, reconnect, onClose }: { engine: SyncEngine; reconnect: () => Promise<void>; onClose: () => void }) {
+function Settings({ engine, mail, reconnect, onClose }: { engine: SyncEngine; mail: MailClient; reconnect: () => Promise<void>; onClose: () => void }) {
   const state = useEngineState(engine);
   const [s, setS] = useState<DesktopSettings | null>(null);
   const [serverUrl, setServerUrl] = useState("");
@@ -134,6 +135,8 @@ function Settings({ engine, reconnect, onClose }: { engine: SyncEngine; reconnec
         </form>
       )}
       {msg && <p className="warn">{msg}</p>}
+
+      {signedIn && <MailSettings mail={mail} />}
 
       <label className="toggle">
         <input

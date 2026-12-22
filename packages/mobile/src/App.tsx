@@ -1,9 +1,9 @@
 import type { LoginResponse } from "@deskdo/shared";
-import { TodoCard, useEngineState } from "@deskdo/shared/ui";
+import { MailSettings, MailStrip, TodoCard, useEngineState } from "@deskdo/shared/ui";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { SIGNED_IN_KEY, type AppContext } from "./boot";
 
-export function App({ engine, store, session }: AppContext) {
+export function App({ engine, store, mail, session }: AppContext) {
   const state = useEngineState(engine);
   const sessionState = useSyncExternalStore((cb) => session.subscribe(cb), () => session.get());
   const [showAccount, setShowAccount] = useState(false);
@@ -16,6 +16,7 @@ export function App({ engine, store, session }: AppContext) {
       <TodoCard
         engine={engine}
         variant="mobile"
+        top={<MailStrip mail={mail} />}
         title="To-do"
         headerExtra={
           <button type="button" className="dd-icon-btn" aria-label="Account" onClick={() => setShowAccount((v) => !v)}>
@@ -38,6 +39,7 @@ export function App({ engine, store, session }: AppContext) {
               }}
             />
           ) : (
+            <>
             <Account
               pending={state.pendingCount}
               onSignOut={async () => {
@@ -48,6 +50,8 @@ export function App({ engine, store, session }: AppContext) {
                 location.reload();
               }}
             />
+            <div className="login"><MailSettings mail={mail} /></div>
+            </>
           )}
         </div>
       )}

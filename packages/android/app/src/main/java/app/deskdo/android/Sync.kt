@@ -1,6 +1,7 @@
 package app.deskdo.android
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -49,6 +50,7 @@ object Sync {
      * it's reported to the server for diagnosis.
      */
     fun run(ctx: Context, timeoutMs: Int = 70_000, trigger: String = "work") = synchronized(running) {
+        val startedAt = SystemClock.elapsedRealtime()
         val token = TokenStore.load(ctx)
         if (token == null) {
             WidgetStore.setStatus(ctx, SyncStatus.SIGNED_OUT)
@@ -76,6 +78,25 @@ object Sync {
             WidgetStore.setStatus(ctx, SyncStatus.OFFLINE)
         }
         TodoWidgetProvider.refreshAll(ctx)
+        if (WidgetStore.status(ctx) == SyncStatus.OK) refreshMail(ctx, server, token, info, timeoutMs, startedAt)
+    }
+
+    /**
+     * Fetch the newest emails, after the tasks are already on screen. Failing here never affects
+     * the task list. A widget tap gives us under 10 seconds in total, so a sync with a short
+     * timeout only waits briefly (the server keeps checking and has the answer for the next sync).
+     */
+    private fun refreshMail(ctx: Context, server: String, token: String, info: String, timeoutMs: Int, startedAt: Long) {
+        val hurry = timeoutMs < 10_000
+        if (hurry && SystemClock.elapsedRealtime() - startedAt > 4_000) return
+        try {
+            WidgetStore.saveMail(ctx, Api.mail(server, token, if (hurry) 3 else 10, if (hurry) 4_000 else 20_000, info))
+            TodoWidgetProvider.refreshAll(ctx)
+        } catch (e: IOException) {
+            // Keep the emails we have; the next sync tries again.
+        } catch (e: org.json.JSONException) {
+            Diag.recordError(ctx, "mail", e)
+        }
     }
 
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()

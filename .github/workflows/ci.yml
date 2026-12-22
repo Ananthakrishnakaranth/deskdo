@@ -140,7 +140,8 @@ jobs:
       - name: Start server
         run: |
           HASH=$(cd packages/server && node -e "console.log(require('bcryptjs').hashSync(process.env.E2E_PASSWORD, 4))")
-          DATABASE_URL=postgres://deskdo:deskdo@localhost:5432/deskdo_test DATABASE_SSL=false \
+          nohup node scripts/fake-imap.mjs 11143 > imap.log 2>&1 &
+          DATABASE_URL=postgres://deskdo:deskdo@localhost:5432/deskdo_test DATABASE_SSL=false TEST_IMAP_PORT=11143 \
           ACCOUNT_EMAIL="$E2E_EMAIL" ACCOUNT_PASSWORD_HASH="$HASH" JWT_SECRET=ci-secret-ci-secret-ci-secret-ci-secret \
           PORT="$SERVER_PORT" STATIC_DIR=packages/mobile/dist COOKIE_SECURE=false KEEPALIVE_HOURS=off \
           nohup node packages/server/dist/server.js > server.log 2>&1 &

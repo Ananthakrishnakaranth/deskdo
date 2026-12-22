@@ -60,6 +60,13 @@ object WidgetStore {
     /** How many lists the in-app page has handed over since the process started (tests, diagnostics). */
     val appReports = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** The server's last answer about the newest emails (JSON), null if never fetched. */
+    fun mail(ctx: Context): String? = p(ctx).getString("mail", null)
+
+    fun saveMail(ctx: Context, json: String) = synchronized(lock) {
+        p(ctx).edit().putString("mail", Mail.merge(mail(ctx), json)).apply()
+    }
+
     fun outbox(ctx: Context): JSONArray = synchronized(lock) { JSONArray(p(ctx).getString("outbox", "[]")) }
 
     /** Remove ops the server has answered (any status: applied, duplicate, ignored or rejected). */

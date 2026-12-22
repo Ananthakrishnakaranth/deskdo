@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FAKE_PASSWORD, startFakeImap } from "../scripts/fake-imap.mjs";
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,14 +36,15 @@ async function waitFor(fn, timeout = 2000) {
 
 const db = new pg.Client({ connectionString: DB });
 await db.connect();
-await db.query("DROP TABLE IF EXISTS todos, processed_ops, server_meta, schema_migrations; DROP SEQUENCE IF EXISTS todo_change_seq");
+await db.query("DROP TABLE IF EXISTS todos, processed_ops, mail_account, server_meta, schema_migrations; DROP SEQUENCE IF EXISTS todo_change_seq");
 
+const imap = await startFakeImap();
 const server = spawn(process.execPath, ["packages/server/dist/server.js"], {
   cwd: root,
   env: {
     ...process.env, DATABASE_URL: DB, DATABASE_SSL: "false", ACCOUNT_EMAIL: EMAIL,
     ACCOUNT_PASSWORD_HASH: await bcrypt.hash(PASSWORD, 4), JWT_SECRET: "e2e-secret-e2e-secret-e2e-secret-1234",
-    PORT: String(PORT), STATIC_DIR: join(root, "packages/mobile/dist"), COOKIE_SECURE: "false",
+    PORT: String(PORT), STATIC_DIR: join(root, "packages/mobile/dist"), COOKIE_SECURE: "false", TEST_IMAP_PORT: String(imap.port),
   },
   stdio: ["ignore", "inherit", "inherit"],
 });
@@ -133,6 +135,25 @@ try {
   await waitFor(async () => JSON.stringify(await texts(laptop)) === JSON.stringify(await texts(phone)) && !(await texts(laptop)).includes("offline A"), 3000);
   const conflictText = (await db.query("SELECT text FROM todos WHERE text LIKE 'from %'")).rows.map((r) => r.text);
   record("simultaneous edit: both devices end with the same text", conflictText.length === 1 && (await texts(phone)).includes(conflictText[0]), `winner: "${conflictText[0]}"`);
+
+  // Gmail: connect on the phone, both devices show the two newest emails
+  await phone.getByRole("button", { name: "Account" }).click();
+  await phone.getByLabel("Gmail address").fill("me@gmail.com");
+  await phone.getByLabel(/^App password/).fill("zzzz zzzz zzzz zzzz");
+  await phone.getByRole("button", { name: "Connect Gmail" }).click();
+  await phone.getByText(/Gmail refused the sign-in/).waitFor({ timeout: 5000 });
+  record("Gmail: a wrong app password is explained", true);
+  await phone.getByLabel(/^App password/).fill(FAKE_PASSWORD);
+  await phone.getByRole("button", { name: "Connect Gmail" }).click();
+  await phone.locator(".dd-mail-row").nth(1).waitFor({ timeout: 5000 });
+  await phone.getByRole("button", { name: "Account" }).click();
+  await laptop.reload();
+  await laptop.locator(".dd-mail-row").nth(1).waitFor({ timeout: 5000 });
+  await laptop.locator(".dd-status-online").waitFor({ timeout: 5000 });
+  const subjects = (p) => p.locator(".dd-mail-subject").allTextContents();
+  record("Gmail: the 2 newest emails show at the top on both devices",
+    [await subjects(phone), await subjects(laptop)].every((x) => JSON.stringify(x) === JSON.stringify(["Build passed ✓", "Exam timetable"])), (await subjects(laptop)).join(" | "));
+  if (process.env.E2E_SHOTS) await phone.screenshot({ path: join(process.env.E2E_SHOTS, "phone-app.png") });
 
   // Drag to reorder on the laptop (mouse), check the phone
   const before = await texts(laptop);

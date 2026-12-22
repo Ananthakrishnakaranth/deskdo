@@ -19,7 +19,7 @@ export interface Harness {
   stop(): Promise<void>;
 }
 
-export async function startServer(opts: { pingIntervalMs?: number } = {}): Promise<Harness> {
+export async function startServer(opts: { pingIntervalMs?: number; imap?: Config["imap"] } = {}): Promise<Harness> {
   const cfg: Config = {
     databaseUrl: TEST_DB,
     databaseSsl: false,
@@ -31,6 +31,7 @@ export async function startServer(opts: { pingIntervalMs?: number } = {}): Promi
     staticDir: null,
     allowedOrigins: [],
     cookieSecure: false,
+    imap: opts.imap,
   };
   const db = createPool(cfg.databaseUrl, false);
   await migrate(db);

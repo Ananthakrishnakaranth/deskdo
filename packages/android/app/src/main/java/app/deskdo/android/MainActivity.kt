@@ -46,7 +46,10 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     // Stay inside the app for our own pages; open anything else in the browser.
                     if (request.url.host == host) return false
-                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    startActivity(
+                        if (request.url.host == Mail.WEB_HOST) Mail.openIntent(this@MainActivity, request.url.toString())
+                        else Intent(Intent.ACTION_VIEW, request.url),
+                    )
                     return true
                 }
             }

@@ -55,6 +55,10 @@ object Api {
         return (0 until arr.length()).map { Item.fromJson(arr.getJSONObject(it)) }
     }
 
+    /** Newest emails as JSON. The server waits at most `waitSec` for Gmail, then sends what it has. */
+    fun mail(server: String, token: String, waitSec: Int, timeoutMs: Int, info: String? = null): String =
+        request("GET", "$server/api/mail?wait=$waitSec", token, null, timeoutMs, info)
+
     fun push(server: String, token: String, deviceId: String, ops: JSONArray, timeoutMs: Int = TIMEOUT_MS, info: String? = null): JSONObject {
         val body = JSONObject().put("deviceId", deviceId).put("ops", ops)
         return JSONObject(request("POST", "$server/api/ops", token, body.toString(), timeoutMs, info))

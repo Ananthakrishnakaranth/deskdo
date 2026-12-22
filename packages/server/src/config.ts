@@ -1,3 +1,5 @@
+import type { ImapTarget } from "./mail";
+
 export interface Config {
   databaseUrl: string;
   databaseSsl: boolean;
@@ -9,6 +11,8 @@ export interface Config {
   staticDir: string | null;
   allowedOrigins: string[];
   cookieSecure: boolean | null;
+  /** Only set by tests; Gmail otherwise. */
+  imap?: ImapTarget;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -34,5 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     staticDir: env.STATIC_DIR?.trim() || null,
     allowedOrigins: (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     cookieSecure: cs === "true" ? true : cs === "false" ? false : null,
+    // For the automated tests: a fake mail server on this machine.
+    imap: env.TEST_IMAP_PORT ? { host: "127.0.0.1", port: Number(env.TEST_IMAP_PORT), secure: false } : undefined,
   };
 }

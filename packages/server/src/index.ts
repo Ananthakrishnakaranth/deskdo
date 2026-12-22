@@ -1,6 +1,7 @@
 import { loadConfig } from "./config";
 import { createPool, migrate } from "./db";
 import { createApp } from "./app";
+import { logReachability } from "./mail";
 import { purgeOld } from "./ops";
 import { parseHours, startKeepAlive } from "./keepalive";
 
@@ -9,6 +10,7 @@ const db = createPool(cfg.databaseUrl, cfg.databaseSsl);
 await migrate(db);
 const app = createApp(cfg, db);
 app.server.listen(cfg.port, () => console.log(`deskdo server listening on :${cfg.port}`));
+logReachability(cfg.imap);
 
 // Render sets RENDER_EXTERNAL_URL. Defaults: awake 06:00-01:00 India time; KEEPALIVE_HOURS=off disables.
 const stopKeepAlive = startKeepAlive({

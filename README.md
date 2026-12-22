@@ -166,7 +166,19 @@ The desktop app and PWA have no environment variables; the server URL is entered
 - **Tests:** the `android-emulator` CI job runs the real app on an Android 13 emulator against a real server and database: the widget is placed on a test home screen and driven through the same RemoteViews and PendingIntents a launcher uses (sync on placement, refresh, tick, delete, alarm tick, the WebView page feeding the widget, the setup screen). Screenshots are published to the `ci-debug` release.
 - **Signing:** with the repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD` set, every build is signed with the same key and installs over the previous one. Without them each build gets a throwaway key and needs an uninstall first.
 
+## Gmail at the top of the widgets
+
+Both widgets can show the 2 newest emails (sender, subject, time) of one Gmail inbox. Connect once, on either device; it applies to both:
+
+1. Turn on 2-Step Verification for that Google account: https://myaccount.google.com/signinoptions/twosv
+2. Create an app password: https://myaccount.google.com/apppasswords
+3. Laptop: widget → Settings → Gmail. Phone: app → account icon → Gmail. Enter the address and the 16-letter app password.
+
+The server reads the inbox over IMAP (`imap.gmail.com:993`) in read-only mode, at most every 90 seconds and only when a device asks. Bodies are never fetched. Clicking an email opens Gmail. "Disconnect Gmail" deletes the stored app password; also revoke it on the Google page above. Some work, school and Advanced Protection accounts don't allow app passwords.
+
 ## Security notes
+
+- The Gmail app password gives access to the whole mailbox. It is stored encrypted (AES-256-GCM, key derived from `JWT_SECRET`, which is not in the database), is never returned by the API and never logged. Changing `JWT_SECRET` means connecting Gmail again.
 - No secrets in the repo. The server reads them from env; `.env` is git-ignored.
 - Passwords are stored as bcrypt hashes. Login is rate-limited (10 failures per IP per 15 minutes).
 - Desktop: the bearer token lives in Windows Credential Manager. It is sent over WebSocket as the first message, not in the URL, so it doesn't end up in proxy logs.

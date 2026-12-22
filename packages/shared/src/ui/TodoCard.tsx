@@ -19,9 +19,11 @@ export interface TodoCardProps {
   headerExtra?: ReactNode;
   /** Props spread on the header (desktop uses it as the window drag region). */
   headerClassName?: string;
+  /** Shown between the header and the list (the newest emails). */
+  top?: ReactNode;
 }
 
-export function TodoCard({ engine, variant, title = "To-do", headerExtra, headerClassName }: TodoCardProps) {
+export function TodoCard({ engine, variant, title = "To-do", headerExtra, headerClassName, top }: TodoCardProps) {
   const state = useEngineState(engine);
   const items = state.items;
   const active = countActive(items);
@@ -52,6 +54,8 @@ export function TodoCard({ engine, variant, title = "To-do", headerExtra, header
         <StatusDot status={state.status} pending={state.pendingCount} detail={state.syncError} onReconnect={() => engine.kick(true)} />
         <div className="dd-header-extra">{headerExtra}</div>
       </header>
+
+      {top}
 
       {state.error && (
         <div className="dd-error" role="alert">

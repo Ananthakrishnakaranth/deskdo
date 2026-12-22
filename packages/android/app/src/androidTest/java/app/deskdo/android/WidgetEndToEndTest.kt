@@ -99,6 +99,16 @@ class WidgetEndToEndTest {
         waitFor("deleted row disappears") { rows().none { it.text == "Call the bank" } }
         waitFor("server has the delete") { serverItems().first { it.id == bank }.deleted }
 
+        // Gmail: nothing shown until connected, then the two newest emails above the tasks.
+        assertTrue("no email rows before connecting", !shown(R.id.mail1) && !shown(R.id.mail2))
+        connectFakeGmail()
+        click(R.id.refresh)
+        waitFor("the two newest emails are shown, newest first") {
+            text(R.id.mail1_from) == "GitHub" && text(R.id.mail1_subject) == "Build passed ✓" && text(R.id.mail2_from) == "College Office"
+        }
+        assertTrue("both email rows visible", shown(R.id.mail1) && shown(R.id.mail2))
+        assertTrue("tasks are still listed", rows().any { it.text == "Added on laptop" })
+
         screenshot("widget.png")
 
         // The alarm tick: what keeps the widget fresh when nobody touches the phone.
@@ -201,6 +211,23 @@ class WidgetEndToEndTest {
         if (!::hostView.isInitialized) return s
         inst.runOnMainSync { s = hostView.findViewById<TextView>(id)?.text?.toString() ?: "" }
         return s
+    }
+
+    private fun shown(id: Int): Boolean {
+        var v = false
+        inst.runOnMainSync { v = hostView.findViewById<View>(id)?.isShown == true }
+        return v
+    }
+
+    /** The CI server reads mail from scripts/fake-imap.mjs instead of Gmail. */
+    private fun connectFakeGmail() {
+        val c = java.net.URL("$server/api/mail/connect").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write("""{"email":"me@example.com","appPassword":"abcd abcd abcd abcd"}""".toByteArray()) }
+        assertEquals("fake Gmail connects", 200, c.responseCode)
     }
 
     private fun click(id: Int) = inst.runOnMainSync {

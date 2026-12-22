@@ -6,6 +6,11 @@
     <!-- Lets the setup screen show Android's "allow background activity" prompt. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- To open the Gmail app when an email on the widget is tapped. -->
+    <queries>
+        <package android:name="com.google.android.gm" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

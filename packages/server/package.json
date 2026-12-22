@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "bcryptjs": "3.0.3",
+    "imapflow": "2.15.1",
     "jose": "6.2.15",
     "pg": "8.23.1",
     "ws": "8.22.1"

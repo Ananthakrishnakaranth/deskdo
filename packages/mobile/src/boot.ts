@@ -1,4 +1,4 @@
-import { createHttpTransport, SyncEngine } from "@deskdo/shared";
+import { createHttpTransport, MailClient, SyncEngine } from "@deskdo/shared";
 import { IdbStore } from "./idbStore";
 
 /**
@@ -21,6 +21,7 @@ export interface SessionProbe {
 export interface AppContext {
   engine: SyncEngine;
   store: IdbStore;
+  mail: MailClient;
   session: SessionProbe;
 }
 
@@ -44,7 +45,7 @@ function writeHint(on: boolean): void {
   }
 }
 
-function createSessionProbe(engine: SyncEngine): SessionProbe {
+function createSessionProbe(engine: SyncEngine, mail: MailClient): SessionProbe {
   let state: SessionState = readHint() ? "signed-in" : "unknown";
   let inFlight = false;
   const listeners = new Set<() => void>();
@@ -53,7 +54,10 @@ function createSessionProbe(engine: SyncEngine): SessionProbe {
     state = s;
     listeners.forEach((l) => l());
   };
-  const startSync = () => engine.setTransport(createHttpTransport({ baseUrl: "" }));
+  const startSync = () => {
+    engine.setTransport(createHttpTransport({ baseUrl: "" }));
+    mail.start({ baseUrl: "" });
+  };
 
   return {
     get: () => state,
@@ -92,8 +96,9 @@ export async function boot(): Promise<AppContext> {
   const store = await IdbStore.open();
   const engine = new SyncEngine(store);
   await engine.init(); // local data only: the list is shown before any network request
-  const session = createSessionProbe(engine);
-  if (session.get() === "signed-in") engine.setTransport(createHttpTransport({ baseUrl: "" }));
+  const mail = new MailClient();
+  const session = createSessionProbe(engine, mail);
+  if (session.get() === "signed-in") session.markSignedIn();
   else session.check();
 
   reportToAndroidWidget(engine);
@@ -102,6 +107,7 @@ export async function boot(): Promise<AppContext> {
   const wake = () => {
     engine.kick();
     session.check();
+    void mail.refresh();
   };
   addEventListener("online", () => {
     engine.kick(true); // network changed: the old socket may be dead
@@ -114,7 +120,7 @@ export async function boot(): Promise<AppContext> {
   addEventListener("pageshow", wake);
   // Sent by the Android app once it has handed its sign-in over to this page.
   addEventListener("deskdo-session", wake);
-  return { engine, store, session };
+  return { engine, store, mail, session };
 }
 
 /**

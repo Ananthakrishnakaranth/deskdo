@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FAKE_PASSWORD, startFakeImap } from "../scripts/fake-imap.mjs";
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,12 +34,13 @@ async function waitFor(fn, timeout = 2000) {
 
 const db = new pg.Client({ connectionString: DB });
 await db.connect();
-await db.query("DROP TABLE IF EXISTS todos, processed_ops, server_meta, schema_migrations; DROP SEQUENCE IF EXISTS todo_change_seq");
+await db.query("DROP TABLE IF EXISTS todos, processed_ops, mail_account, server_meta, schema_migrations; DROP SEQUENCE IF EXISTS todo_change_seq");
 const serverLog = [];
+const imap = await startFakeImap();
 const server = spawn(process.execPath, ["packages/server/dist/server.js"], {
   cwd: root,
   env: { ...process.env, DATABASE_URL: DB, DATABASE_SSL: "false", ACCOUNT_EMAIL: EMAIL, ACCOUNT_PASSWORD_HASH: await bcrypt.hash(PASSWORD, 4),
-    JWT_SECRET: "e2e-secret-e2e-secret-e2e-secret-1234", PORT: String(PORT), STATIC_DIR: join(root, "packages/mobile/dist"), COOKIE_SECURE: "false" },
+    JWT_SECRET: "e2e-secret-e2e-secret-e2e-secret-1234", PORT: String(PORT), STATIC_DIR: join(root, "packages/mobile/dist"), COOKIE_SECURE: "false", TEST_IMAP_PORT: String(imap.port) },
   stdio: ["ignore", "pipe", "inherit"],
 });
 server.stdout.on("data", (d) => serverLog.push(...String(d).split("\n").filter(Boolean)));
@@ -98,6 +100,17 @@ try {
   lat.push(await waitFor(async () => !(await texts(page)).includes("added on laptop")));
   record("laptop <-> phone: add, check, delete in both directions within 2 s", Math.max(...lat) < 2000, `latencies ms: ${lat.join(", ")}`);
 
+  // Gmail: connect in Settings; the two newest emails appear above the tasks.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await dialog.getByLabel("Gmail address").fill("me@gmail.com");
+  await dialog.getByLabel(/^App password/).fill(FAKE_PASSWORD);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "desktop-settings.png") });
+  await dialog.getByRole("button", { name: "Connect Gmail" }).click();
+  await dialog.getByRole("button", { name: "Disconnect Gmail" }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "Close settings" }).click();
+  const mails = await page.locator(".dd-mail-subject").allTextContents();
+  record("Gmail: laptop widget shows the 2 newest emails", JSON.stringify(mails) === JSON.stringify(["Build passed ✓", "Exam timetable"]), mails.join(" | "));
+
   // Restart the widget: still signed in (token from the keychain), same tasks, live again.
   await desk.app.close();
   desk = await launch();
@@ -108,6 +121,8 @@ try {
   await waitFor(async () => (await texts(desk.page)).includes("after restart"), 2000)
     .then((ms) => record("phone -> laptop still live after restart", true, `${ms} ms`))
     .catch(() => record("phone -> laptop still live after restart", false));
+  await desk.page.locator(".dd-mail-row").nth(1).waitFor({ timeout: 5000 });
+  record("Gmail: still shown after a restart", true);
   await desk.page.locator(".dd-card").screenshot({ path: join(root, "e2e/widget-synced.png") });
 } catch (e) {
   record("desktop sync run", false, e.stack);

@@ -9,6 +9,7 @@ import { Auth, type Session } from "./auth";
 import type { Config } from "./config";
 import type { Db } from "./db";
 import { Hub } from "./hub";
+import { Mail, MailError } from "./mail";
 import { applyOps, changesSince } from "./ops";
 import { parseDeviceId, parseOp, ValidationError } from "./validate";
 
@@ -30,6 +31,7 @@ export interface App {
 export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number } = {}): App {
   const auth = new Auth(cfg);
   const hub = new Hub(opts.pingIntervalMs);
+  const mail = new Mail(db, cfg.jwtSecret, cfg.imap);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
   const isSecure = (req: IncomingMessage) =>
@@ -134,6 +136,20 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
         if (!Number.isInteger(since) || since < 0) throw new HttpError(400, "bad since");
         return json(res, 200, await changesSince(db, since));
       }
+      case "GET /api/mail": {
+        await requireSession(req);
+        // Phone widgets have only seconds to finish, so they can ask for a shorter wait.
+        const wait = Number(url.searchParams.get("wait") ?? 8);
+        return json(res, 200, await mail.get(Math.min(Math.max(wait || 0, 0), 15) * 1000));
+      }
+      case "POST /api/mail/connect": {
+        await requireSession(req);
+        const body = (await readJson(req)) as { email?: unknown; appPassword?: unknown };
+        return json(res, 200, await mail.connect(body.email, body.appPassword));
+      }
+      case "POST /api/mail/disconnect":
+        await requireSession(req);
+        return json(res, 200, await mail.disconnect());
       default:
         throw new HttpError(404, "not found");
     }
@@ -149,6 +165,7 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
       throw new HttpError(404, "not found");
     } catch (e) {
       if (e instanceof HttpError) return json(res, e.status, { error: e.message });
+      if (e instanceof MailError) return json(res, 422, { error: e.message });
       if (e instanceof ValidationError) return json(res, 400, { error: e.message });
       console.error(e);
       return json(res, 500, { error: "internal error" });
