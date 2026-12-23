@@ -5,6 +5,9 @@ import { logReachability } from "./mail";
 import { purgeOld } from "./ops";
 import { parseHours, startKeepAlive } from "./keepalive";
 
+// Safety net: one failed background task must not take the server down for every device.
+process.on("unhandledRejection", (e) => console.error("unhandled rejection:", e));
+
 const cfg = loadConfig();
 const db = createPool(cfg.databaseUrl, cfg.databaseSsl);
 await migrate(db);

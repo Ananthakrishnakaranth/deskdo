@@ -156,7 +156,8 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
   }
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const url = parseUrl(req);
+    if (!url) return json(res, 400, { error: "bad request" });
     if (url.pathname.startsWith("/api/") && req.method !== "OPTIONS") logRequest(req, res, url);
     try {
       if (url.pathname === "/healthz") return json(res, 200, { ok: true });
@@ -168,17 +169,26 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
       if (e instanceof MailError) return json(res, 422, { error: e.message });
       if (e instanceof ValidationError) return json(res, 400, { error: e.message });
       console.error(e);
+      if (res.headersSent) return void res.destroy();
       return json(res, 500, { error: "internal error" });
     }
   });
 
   server.on("upgrade", (req, socket, head) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== "/ws") {
+    socket.on("error", () => socket.destroy()); // connection reset mid-handshake
+    if (parseUrl(req)?.pathname !== "/ws") {
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => void onSocket(ws, req));
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      // Without a listener, a protocol error (oversized or malformed frame) would crash the process.
+      // ws closes the connection by itself afterwards.
+      ws.on("error", (e) => console.warn("ws error:", (e as { code?: string }).code ?? e.message));
+      onSocket(ws, req).catch((e: unknown) => {
+        console.error("ws setup failed:", e); // e.g. database unreachable: the client reconnects
+        ws.close(1011, "try again");
+      });
+    });
   });
 
   async function onSocket(ws: WebSocket, req: IncomingMessage): Promise<void> {
@@ -208,13 +218,20 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
     const timer = setTimeout(() => reject("auth-timeout"), 10_000);
     ws.once("message", async (data) => {
       clearTimeout(timer);
+      let msg: { type?: string; token?: string } | null;
       try {
-        const msg = JSON.parse(String(data)) as { type?: string; token?: string };
-        if (msg.type !== "auth") return reject("first-message-not-auth");
-        if (!(await auth.verify(msg.token))) return reject("bad-token");
-        await accept();
+        msg = JSON.parse(String(data)) as { type?: string; token?: string } | null;
       } catch {
-        reject("bad-message");
+        return reject("bad-message");
+      }
+      if (msg?.type !== "auth") return reject("first-message-not-auth");
+      if (!(await auth.verify(msg.token))) return reject("bad-token");
+      try {
+        await accept();
+      } catch (e) {
+        // Our problem (database unreachable), not a bad sign-in: don't make the widget ask for the password.
+        console.error("ws setup failed:", e);
+        ws.close(1011, "try again");
       }
     });
   }
@@ -228,6 +245,15 @@ export function createApp(cfg: Config, db: Db, opts: { pingIntervalMs?: number }
       await new Promise<void>((r) => server.close(() => r()));
     },
   };
+}
+
+/** Null for request targets that aren't valid URLs (scanners send things like "//"). */
+function parseUrl(req: IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    return null;
+  }
 }
 
 /** Short, non-identifying client label for logs: "desktop", "android", "browser", or "other". */
@@ -293,10 +319,20 @@ const MIME: Record<string, string> = {
 
 async function serveStatic(root: string, pathname: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const base = path.resolve(root);
-  let file = path.resolve(base, "." + decodeURIComponent(pathname));
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    throw new HttpError(400, "bad request");
+  }
+  if (decoded.includes("\0")) throw new HttpError(400, "bad request");
+  let file = path.resolve(base, "." + decoded);
   if (!file.startsWith(base + path.sep) && file !== base) throw new HttpError(404, "not found");
   let st = await stat(file).catch(() => null);
   if (!st || st.isDirectory()) {
+    // A build file that's gone (page from before an update) must be a real 404. Answering with the
+    // page's HTML would be cached for a year as if it were that script.
+    if (pathname.startsWith("/assets/")) throw new HttpError(404, "not found");
     // SPA fallback
     file = path.join(base, "index.html");
     st = await stat(file).catch(() => null);
@@ -317,5 +353,5 @@ async function serveStatic(root: string, pathname: string, req: IncomingMessage,
   res.setHeader("Cache-Control", pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
   res.writeHead(200);
   if (req.method === "HEAD") return void res.end();
-  createReadStream(file).pipe(res);
+  createReadStream(file).on("error", () => res.destroy()).pipe(res);
 }

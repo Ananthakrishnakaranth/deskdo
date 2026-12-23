@@ -30,7 +30,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val token = TokenStore.load(this)
-        if (token == null) {
+        // SIGNED_OUT with a token: the server said it has expired (after 90 days). Sign in again here;
+        // the web page's own sign-in form can't renew the token the home-screen widget uses.
+        if (token == null || WidgetStore.status(this) == SyncStatus.SIGNED_OUT) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
@@ -46,10 +48,14 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     // Stay inside the app for our own pages; open anything else in the browser.
                     if (request.url.host == host) return false
-                    startActivity(
-                        if (request.url.host == Mail.WEB_HOST) Mail.openIntent(this@MainActivity, request.url.toString())
-                        else Intent(Intent.ACTION_VIEW, request.url),
-                    )
+                    try {
+                        startActivity(
+                            if (request.url.host == Mail.WEB_HOST) Mail.openIntent(this@MainActivity, request.url.toString())
+                            else Intent(Intent.ACTION_VIEW, request.url),
+                        )
+                    } catch (e: Exception) {
+                        Diag.recordError(this@MainActivity, "link", e) // no app can open it
+                    }
                     return true
                 }
             }

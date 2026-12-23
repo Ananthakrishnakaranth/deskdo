@@ -148,3 +148,4 @@
 .dd-mail-settings h3 { margin: 0; font-size: 1em; }
 .dd-mail-settings a { color: #7aa7ff; }
 .dd-mail-settings .dd-mail-problem { margin: 0; color: #f0b45a; }
+.dd-secret:not(:placeholder-shown) { -webkit-text-security: disc; }

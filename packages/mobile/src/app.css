@@ -37,6 +37,7 @@ body {
   font: inherit; font-size: 16px; font-weight: 600; min-height: 48px; border-radius: 12px; border: 0;
   background: #7aa7ff; color: #0e1015; cursor: pointer;
 }
+.login button.btn:not(.primary) { background: rgba(255, 255, 255, 0.1); color: #eef0f4; }
 .login button:disabled { opacity: 0.6; }
 .login .err { margin: 0; color: #ff9c9c; font-size: 14px; }
 .boot-error { color: #ff9c9c; padding: 24px; font-family: system-ui, sans-serif; }

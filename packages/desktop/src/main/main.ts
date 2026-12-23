@@ -107,6 +107,15 @@ function createWindow(): BrowserWindow {
   });
   w.webContents.on("will-navigate", (e) => e.preventDefault());
 
+  // If the page's process dies (out of memory, driver trouble), start it again instead of leaving an
+  // empty widget on the desktop. Tasks are in SQLite, so nothing is lost.
+  w.webContents.on("render-process-gone", (_e, details) => {
+    if (quitting || details.reason === "clean-exit") return;
+    setTimeout(() => {
+      if (!w.isDestroyed()) w.webContents.reload();
+    }, 1000);
+  });
+
   // Persist position/size (debounced) whenever the user moves or resizes the widget.
   let saveTimer: NodeJS.Timeout | undefined;
   const persist = () => {

@@ -145,6 +145,17 @@ class WidgetEndToEndTest {
         }
     }
 
+    /** After 90 days the widget's sign-in expires: opening the app must ask to sign in again. */
+    @Test
+    fun expiredSignInAsksToSignInAgain() {
+        WidgetStore.setStatus(ctx, SyncStatus.SIGNED_OUT)
+        val monitor = inst.addMonitor(LoginActivity::class.java.name, null, false)
+        ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val login = inst.waitForMonitorWithTimeout(monitor, 15_000)
+        assertTrue("sign-in screen opens", login != null)
+        inst.runOnMainSync { login.finish() }
+    }
+
     /**
      * The full app is the web page in a WebView. Opening it must refresh the widget's data, and a
      * change that arrives while it's open (pushed by the server over the page's WebSocket) must

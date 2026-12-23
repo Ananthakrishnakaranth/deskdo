@@ -5,7 +5,9 @@
 //
 // Requires: Postgres reachable at E2E_DATABASE_URL (default: local deskdo_test), Playwright + Chromium.
 import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FAKE_PASSWORD, startFakeImap } from "../scripts/fake-imap.mjs";
@@ -38,13 +40,15 @@ const db = new pg.Client({ connectionString: DB });
 await db.connect();
 await db.query("DROP TABLE IF EXISTS todos, processed_ops, mail_account, server_meta, schema_migrations; DROP SEQUENCE IF EXISTS todo_change_seq");
 
+const webDir = mkdtempSync(join(tmpdir(), "deskdo-web-")); // a copy, so the update test can change it
+cpSync(join(root, "packages/mobile/dist"), webDir, { recursive: true });
 const imap = await startFakeImap();
 const server = spawn(process.execPath, ["packages/server/dist/server.js"], {
   cwd: root,
   env: {
     ...process.env, DATABASE_URL: DB, DATABASE_SSL: "false", ACCOUNT_EMAIL: EMAIL,
     ACCOUNT_PASSWORD_HASH: await bcrypt.hash(PASSWORD, 4), JWT_SECRET: "e2e-secret-e2e-secret-e2e-secret-1234",
-    PORT: String(PORT), STATIC_DIR: join(root, "packages/mobile/dist"), COOKIE_SECURE: "false", TEST_IMAP_PORT: String(imap.port),
+    PORT: String(PORT), STATIC_DIR: webDir, COOKIE_SECURE: "false", TEST_IMAP_PORT: String(imap.port),
   },
   stdio: ["ignore", "inherit", "inherit"],
 });
@@ -139,6 +143,9 @@ try {
   // Gmail: connect on the phone, both devices show the two newest emails
   await phone.getByRole("button", { name: "Account" }).click();
   await phone.getByLabel("Gmail address").fill("me@gmail.com");
+  await phone.getByLabel(/^App password/).fill("MyNormalPassword1");
+  await phone.getByRole("button", { name: "Connect Gmail" }).click();
+  await phone.getByText(/That isn't an app password/).waitFor({ timeout: 5000 });
   await phone.getByLabel(/^App password/).fill("zzzz zzzz zzzz zzzz");
   await phone.getByRole("button", { name: "Connect Gmail" }).click();
   await phone.getByText(/Gmail refused the sign-in/).waitFor({ timeout: 5000 });
@@ -146,6 +153,10 @@ try {
   await phone.getByLabel(/^App password/).fill(FAKE_PASSWORD);
   await phone.getByRole("button", { name: "Connect Gmail" }).click();
   await phone.locator(".dd-mail-row").nth(1).waitFor({ timeout: 5000 });
+  await phone.getByRole("button", { name: "Disconnect Gmail" }).click();
+  if (process.env.E2E_SHOTS) await phone.screenshot({ path: join(process.env.E2E_SHOTS, "disconnect.png") });
+  await phone.getByRole("button", { name: "Keep Gmail" }).click();
+  record("Gmail: one tap on Disconnect doesn't disconnect", (await phone.locator(".dd-mail-row").count()) === 2);
   await phone.getByRole("button", { name: "Account" }).click();
   await laptop.reload();
   await laptop.locator(".dd-mail-row").nth(1).waitFor({ timeout: 5000 });
@@ -154,6 +165,23 @@ try {
   record("Gmail: the 2 newest emails show at the top on both devices",
     [await subjects(phone), await subjects(laptop)].every((x) => JSON.stringify(x) === JSON.stringify(["Build passed ✓", "Exam timetable"])), (await subjects(laptop)).join(" | "));
   if (process.env.E2E_SHOTS) await phone.screenshot({ path: join(process.env.E2E_SHOTS, "phone-app.png") });
+
+  // A new version is published: opening the app once must show it, but never while you're typing.
+  const swFile = join(webDir, "sw.js");
+  const sw = readFileSync(swFile, "utf8").replace(/(url:"index.html",revision:")[^"]+/, "$1e2e-new-version");
+  if (!sw.includes("e2e-new-version")) throw new Error("couldn't fake a new version");
+  await laptop.waitForFunction(() => !!navigator.serviceWorker.controller);
+  writeFileSync(join(webDir, "index.html"), readFileSync(join(webDir, "index.html"), "utf8").replace("<body>", '<body data-version="2">'));
+  writeFileSync(swFile, sw);
+  const typed = laptop.getByLabel("Add task");
+  await typed.fill("half-typed");
+  await laptop.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+  await new Promise((r) => setTimeout(r, 2500));
+  const keptTyping = (await typed.inputValue()) === "half-typed" && (await laptop.locator('body[data-version="2"]').count()) === 0;
+  await typed.fill("");
+  await laptop.locator('body[data-version="2"]').waitFor({ timeout: 8000 });
+  await laptop.locator(".dd-status-online").waitFor({ timeout: 5000 });
+  record("app update appears by itself, without losing what you're typing", keptTyping);
 
   // Drag to reorder on the laptop (mouse), check the phone
   const before = await texts(laptop);

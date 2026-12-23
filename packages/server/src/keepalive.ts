@@ -46,7 +46,10 @@ export function startKeepAlive(opts: { url: string | undefined; window: KeepAliv
   const intervalMs = opts.intervalMs ?? 10 * 60_000;
   log(`keep-alive: pinging ${url} every ${Math.round(intervalMs / 60_000)} min between ${w.startHour}:00 and ${w.endHour}:00 ${w.timeZone}`);
   const timer = setInterval(() => {
-    if (!inWindow(w, new Date())) return;
+    // Also when the window opens before the 15-minute idle limit: a server woken at 5:48 would
+    // otherwise fall asleep again at 6:03, just before its first ping.
+    const now = Date.now();
+    if (!inWindow(w, new Date(now)) && !inWindow(w, new Date(now + 15 * 60_000))) return;
     fetch(url, { signal: AbortSignal.timeout(30_000), cache: "no-store" }).catch(() => {
       /* next tick tries again */
     });

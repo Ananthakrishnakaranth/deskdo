@@ -111,6 +111,13 @@ try {
   const mails = await page.locator(".dd-mail-subject").allTextContents();
   record("Gmail: laptop widget shows the 2 newest emails", JSON.stringify(mails) === JSON.stringify(["Build passed ✓", "Exam timetable"]), mails.join(" | "));
 
+  // The widget's page process dies: it must come back by itself with the same content.
+  await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+  await waitFor(async () => desk.app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    return !wc.isCrashed() && !wc.isLoading() && (await wc.executeJavaScript('document.querySelectorAll(".dd-mail-row").length')) === 2;
+  }), 15000).then((ms) => record("widget recovers by itself after its page crashes", true, `${ms} ms`)).catch(() => record("widget recovers by itself after its page crashes", false));
+
   // Restart the widget: still signed in (token from the keychain), same tasks, live again.
   await desk.app.close();
   desk = await launch();

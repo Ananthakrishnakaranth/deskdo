@@ -32,12 +32,16 @@ export function shortTime(iso: string, now = new Date()): string {
     : d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
+const NOT_APP_PASSWORD =
+  "That isn't an app password. Click the blue \"app password\" link above, create one, and paste the 16 letters Google shows. Your normal Gmail or DeskDo password won't work here.";
+
 /** Connect / disconnect form. The two apps style the elements through their own settings CSS. */
 export function MailSettings({ mail }: { mail: MailClient }) {
   const s = useMail(mail);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const run = async (job: () => Promise<void>) => {
@@ -60,12 +64,23 @@ export function MailSettings({ mail }: { mail: MailClient }) {
         <h3>Gmail</h3>
         <p>Showing the 2 newest emails of <b>{s.email}</b>.</p>
         {problem && <p className="dd-mail-problem" role="alert">{problem}</p>}
-        <button type="button" className="btn" disabled={busy} onClick={() => void run(() => mail.disconnect())}>Disconnect Gmail</button>
+        {confirming ? (
+          <>
+            <p className="dd-mail-problem">Remove Gmail from all your devices? To connect again you'll need a new app password.</p>
+            <button type="button" className="btn primary" onClick={() => setConfirming(false)}>Keep Gmail</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(async () => { await mail.disconnect(); setConfirming(false); })}>Yes, disconnect</button>
+          </>
+        ) : (
+          <button type="button" className="btn" onClick={() => setConfirming(true)}>Disconnect Gmail</button>
+        )}
       </section>
     );
   }
   return (
-    <form className="dd-mail-settings" aria-label="Gmail" onSubmit={(e: FormEvent) => { e.preventDefault(); void run(() => mail.connect(email, password)); }}>
+    <form className="dd-mail-settings" aria-label="Gmail" onSubmit={(e: FormEvent) => { e.preventDefault(); void run(async () => {
+      if (!/^[a-z]{16}$/i.test(password.replace(/\s+/g, ""))) throw new Error(NOT_APP_PASSWORD);
+      await mail.connect(email, password);
+    }); }}>
       <h3>Gmail</h3>
       <p className="hint">
         Show your 2 newest emails on both widgets. Create an{" "}
@@ -77,7 +92,9 @@ export function MailSettings({ mail }: { mail: MailClient }) {
       </label>
       <label>
         App password (16 letters)
-        <input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        {/* Not type="password": browsers fill those with a saved password, which never works here. The CSS hides the letters. */}
+        <input type="text" className="dd-secret" name="gmail-app-password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          placeholder="Paste it from Google" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </label>
       {problem && <p className="dd-mail-problem" role="alert">{problem}</p>}
       <button type="submit" className="btn primary" disabled={busy}>{busy ? "Checking…" : "Connect Gmail"}</button>

@@ -1,5 +1,6 @@
 import { createHttpTransport, MailClient, SyncEngine } from "@deskdo/shared";
 import { IdbStore } from "./idbStore";
+import { reloadOnUpdate } from "./update";
 
 /**
  * Whether we know if this browser has a session:
@@ -96,6 +97,7 @@ export async function boot(): Promise<AppContext> {
   const store = await IdbStore.open();
   const engine = new SyncEngine(store);
   await engine.init(); // local data only: the list is shown before any network request
+  reloadOnUpdate(() => engine.whenPersisted());
   const mail = new MailClient();
   const session = createSessionProbe(engine, mail);
   if (session.get() === "signed-in") session.markSignedIn();

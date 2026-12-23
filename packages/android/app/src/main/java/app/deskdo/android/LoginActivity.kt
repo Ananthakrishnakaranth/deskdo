@@ -44,6 +44,10 @@ class LoginActivity : Activity() {
                     e.message ?: getString(R.string.error_generic)
                 } catch (e: IOException) {
                     getString(R.string.error_network)
+                } catch (e: Exception) {
+                    // Bad address, unexpected answer, Keystore trouble: say so instead of crashing.
+                    Diag.recordError(this, "login", e)
+                    getString(R.string.error_generic)
                 }
                 runOnUiThread {
                     button.isEnabled = true

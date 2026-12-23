@@ -4,7 +4,7 @@ name: Keep server awake
 # and occasionally don't wake at all (seen on 2026-11-08). This job, every 10 minutes from about
 # 05:30 to 01:30 India time:
 #   1. pings /healthz, which wakes the server if it's asleep;
-#   2. if three pings in a row get no answer, asks Render for a fresh start through the service's
+#   2. if five pings in a row get no answer, asks Render for a fresh start through the service's
 #      deploy hook (repository secret RENDER_DEPLOY_HOOK: Render dashboard -> deskdo -> Settings ->
 #      Deploy Hook). The run then fails, so GitHub emails you that it happened.
 # The server also pings itself while awake (packages/server/src/keepalive.ts); at night everything
@@ -17,14 +17,23 @@ on:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
       - name: Ping /healthz
         run: |
-          for attempt in 1 2 3; do
-            curl -fsS --max-time 100 https://deskdo.onrender.com/healthz && exit 0
-            echo "no answer (attempt $attempt)"; sleep 10
+          # 429 comes from Render itself: it limits how often a sleeping service may be woken from
+          # shared addresses like GitHub's. It says nothing about the server, so wait and try again.
+          code=000
+          for wait in 20 60 120 180 0; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 100 https://deskdo.onrender.com/healthz) || true
+            echo "HTTP $code"
+            [ "$code" = 200 ] && exit 0
+            sleep "$wait"
           done
+          if [ "$code" = 429 ]; then
+            echo "::notice::Render is limiting wake-ups from GitHub right now. Your devices can still wake the server."
+            exit 0
+          fi
           exit 1
       - name: Server didn't wake up; restart it via Render deploy hook
         if: failure()

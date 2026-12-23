@@ -19,7 +19,7 @@ export interface Harness {
   stop(): Promise<void>;
 }
 
-export async function startServer(opts: { pingIntervalMs?: number; imap?: Config["imap"] } = {}): Promise<Harness> {
+export async function startServer(opts: { pingIntervalMs?: number; imap?: Config["imap"]; staticDir?: string } = {}): Promise<Harness> {
   const cfg: Config = {
     databaseUrl: TEST_DB,
     databaseSsl: false,
@@ -28,7 +28,7 @@ export async function startServer(opts: { pingIntervalMs?: number; imap?: Config
     jwtSecret: "test-secret-test-secret-test-secret-123",
     tokenTtlDays: 1,
     port: 0,
-    staticDir: null,
+    staticDir: opts.staticDir ?? null,
     allowedOrigins: [],
     cookieSecure: false,
     imap: opts.imap,

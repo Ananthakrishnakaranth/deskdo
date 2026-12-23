@@ -8,7 +8,8 @@ export type Db = pg.Pool;
 
 export function createPool(url: string, ssl: boolean): Db {
   const pool = new pg.Pool({
-    connectionString: url,
+    // pg treats "require" as "verify-full" today but warns that this will change; say what we mean.
+    connectionString: url.replace(/([?&]sslmode=)(?:require|prefer|verify-ca)(?=&|$)/, "$1verify-full"),
     ssl: ssl ? { rejectUnauthorized: true } : undefined,
     max: 5,
     idleTimeoutMillis: 30_000,
